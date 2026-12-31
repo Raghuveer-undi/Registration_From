@@ -63,9 +63,9 @@ def test_password_guessing_is_limited(client, account):
     assert login(client).status_code == 429
 
 
-def test_expired_session_is_rejected(client, session, account):
+def test_expired_session_is_rejected(client, users, account):
     login(client)
-    session.execute(update(LoginSession).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+    users.execute(update(LoginSession).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
     assert client.get("/api/auth/me").status_code == 401
 
 
@@ -86,9 +86,9 @@ def test_rejected_new_password_does_not_use_up_the_link(client, account, links):
     assert reset(client, token).status_code == 200
 
 
-def test_expired_reset_link_is_rejected(client, session, account, links):
+def test_expired_reset_link_is_rejected(client, users, account, links):
     token = request_token(client, links)
-    session.execute(update(PasswordReset).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+    users.execute(update(PasswordReset).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
     assert reset(client, token).status_code == 400
 
 

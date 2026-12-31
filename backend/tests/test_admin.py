@@ -1,7 +1,8 @@
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app import mailer
+from app.accounts import move
 from app.models import PasswordReset, Registration
 
 URL = "/api/admin/registrations"
@@ -32,10 +33,10 @@ def person(client):
 
 
 @pytest.fixture
-def admin(client, session, person):
+def admin(client, admins, users, person):
     email = "admin.qtest@example.com"
-    register(client, email=email, full_name="Admin Qtest")
-    session.execute(update(Registration).where(Registration.email == email).values(is_admin=True))
+    number = register(client, email=email, full_name="Admin Qtest")
+    move(users.get(Registration, number), admins, is_admin=True)
     login(client, email)
     return email
 
@@ -49,14 +50,16 @@ def test_only_admins_have_access(client, person):
         assert client.request(method, url, json=PERSON).status_code == 403
 
 
-def test_nobody_can_register_as_admin(client, session):
+def test_nobody_can_register_as_admin(client, users):
     register(client, is_admin=True)
-    user = session.scalar(select(Registration).where(Registration.email == PERSON["email"]))
+    user = users.scalar(select(Registration).where(Registration.email == PERSON["email"]))
     assert user.is_admin is False
 
 
 def test_list_search_and_view(client, admin, person):
-    assert client.get(URL).json()["total"] >= 2
+    assert client.get(URL).json()["total"] >= 1
+    super_admins = client.get(URL, params={"role": "admin", "search": "qtest"}).json()["items"]
+    assert [item["email"] for item in super_admins] == [admin]
     found = client.get(URL, params={"search": "ZUBIN.q"}).json()
     assert [item["id"] for item in found["items"]] == [person]
     assert "password" not in str(found)
@@ -67,18 +70,18 @@ def test_list_search_and_view(client, admin, person):
     assert client.get(f"{URL}/2147483647").status_code == 404
 
 
-def test_pages(client, session, admin):
-    session.add_all(
+def test_pages(client, users, admin):
+    users.add_all(
         Registration(**{**PERSON, "email": f"page{n}@example.com", "full_name": "Pagetest"}, password_hash="x")
         for n in range(25)
     )
-    session.flush()
+    users.flush()
     pages = [client.get(URL, params={"search": "Pagetest", "page": n}).json() for n in (1, 2)]
     assert [len(page["items"]) for page in pages] == [20, 5]
     assert len({item["id"] for page in pages for item in page["items"]}) == 25
 
 
-def test_edit(client, session, admin, person):
+def test_edit(client, users, admin, person):
     change = {**PERSON, "full_name": "New Name", "email": "New.Qtest@example.com", "department": "IT"}
     response = client.put(f"{URL}/{person}", json={**change, "is_admin": True, "password": "hacked1"})
     assert response.status_code == 200
@@ -95,10 +98,10 @@ def test_edit_rejects_bad_or_taken_values(client, admin, person):
     assert taken.status_code == 409 and "email" in taken.json()["errors"]
 
 
-def test_changing_email_cancels_reset_link(client, session, admin, person, monkeypatch):
+def test_changing_email_cancels_reset_link(client, users, admin, person, monkeypatch):
     monkeypatch.setattr(mailer, "send_reset_link", lambda *_: None)
     client.post("/api/auth/forgot-password", json={"email": PERSON["email"]})
     pending = select(PasswordReset).where(PasswordReset.registration_id == person)
-    assert session.scalar(pending)
+    assert users.scalar(pending)
     client.put(f"{URL}/{person}", json={**PERSON, "email": "moved.qtest@example.com"})
-    assert session.scalar(pending) is None
+    assert users.scalar(pending) is None

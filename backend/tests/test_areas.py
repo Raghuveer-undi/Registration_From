@@ -1,5 +1,6 @@
 from sqlalchemy import func, select, update
 
+from app import mailer
 from app.models import Announcement, Registration, SupportRequest
 from tests.test_admin import PERSON, URL, admin, login, person, register  # noqa: F401
 
@@ -30,7 +31,7 @@ def test_end_user_cannot_use_super_admin_features(client, person):
         assert client.request(method, url, json=body).status_code == 403, url
 
 
-def test_blocking_signs_out_and_stops_login(client, session, admin, person):
+def test_blocking_signs_out_and_stops_login(client, users, admin, person):
     login(client, PERSON["email"])
     user_cookie = client.cookies["registration_session"]
     login(client, admin)
@@ -47,7 +48,7 @@ def test_blocking_signs_out_and_stops_login(client, session, admin, person):
     login(client, PERSON["email"])
 
 
-def test_super_admin_cannot_lock_themselves_out(client, session, admin):
+def test_super_admin_cannot_lock_themselves_out(client, users, admin):
     own_id = client.get("/api/auth/me").json()["id"]
     assert client.put(f"{URL}/{own_id}/access", json=ACCESS).status_code == 400
     assert client.get("/api/admin/summary").status_code == 200
@@ -82,16 +83,16 @@ def test_people_only_see_their_own_requests(client, person):
     assert client.get("/api/requests").json()["total"] == 0
 
 
-def test_unresolved_requests_are_limited(client, session, person):
+def test_unresolved_requests_are_limited(client, users, person):
     login(client, PERSON["email"])
-    session.add_all(
+    users.add_all(
         SupportRequest(registration_id=person, subject="S", message="M") for _ in range(20)
     )
-    session.flush()
+    users.flush()
     assert client.post("/api/requests", json={"subject": "S", "message": "M"}).status_code == 409
 
 
-def test_announcements_and_activity(client, session, admin, person):
+def test_announcements_and_activity(client, admins, admin, person):
     made = client.post("/api/announcements", json={"title": "Holiday", "body": "Closed Friday"})
     assert made.status_code == 201
     client.put(f"{URL}/{person}", json={**PERSON, "department": "IT"})
@@ -106,12 +107,12 @@ def test_announcements_and_activity(client, session, admin, person):
     login(client, admin)
     assert client.delete(f"/api/announcements/{made.json()['id']}").status_code == 204
     left = select(func.count()).where(Announcement.id == made.json()["id"])
-    assert session.scalar(left) == 0
+    assert admins.scalar(left) == 0
 
 
-def test_summary_counts(client, session, admin, person):
+def test_summary_counts(client, users, admin, person):
     before = client.get("/api/admin/summary").json()
-    session.execute(update(Registration).where(Registration.id == person).values(is_active=False))
+    users.execute(update(Registration).where(Registration.id == person).values(is_active=False))
     after = client.get("/api/admin/summary").json()
     assert after["blocked"] == before["blocked"] + 1
     assert sum(d["people"] for d in after["departments"]) == after["end_users"] + after["super_admins"]
@@ -137,3 +138,48 @@ def test_profile_and_password_change(client, person):
     client.cookies.set("registration_session", other_session)
     assert client.get("/api/auth/me").status_code == 401
     assert attempt(client, PERSON["email"], "second-pass").status_code == 200
+
+
+def test_accounts_move_between_the_databases(client, admins, users, admin, person):
+    login(client, PERSON["email"])
+    client.post("/api/requests", json={"subject": "Printer", "message": "Help"})
+    old_cookie = client.cookies["registration_session"]
+    login(client, admin)
+    moved = client.put(f"{URL}/{person}/access", json={"is_admin": True, "is_active": True}).json()
+    assert (moved["id"], moved["is_admin"]) == (person, True)
+    assert users.get(Registration, person) is None
+    assert admins.get(Registration, person).email == PERSON["email"]
+    # Their request is kept, and the email cannot be registered a second time.
+    assert client.get("/api/admin/requests").json()["items"][0]["person"]["id"] == person
+    again = client.post("/api/registrations", json={**PERSON, "password": "first-pass"})
+    assert again.status_code == 409
+    client.cookies.clear()
+    client.cookies.set("registration_session", old_cookie)
+    assert client.get("/api/auth/me").status_code == 401
+
+    login(client, admin)
+    back = client.put(f"{URL}/{person}/access", json=ACCESS).json()
+    assert (back["id"], back["is_admin"]) == (person, False)
+    assert admins.get(Registration, person) is None
+    login(client, PERSON["email"])
+    assert client.get("/api/requests").json()["total"] == 1
+
+
+def test_super_admin_account_features(client, admin, monkeypatch):
+    links = []
+    monkeypatch.setattr(mailer, "send_reset_link", lambda _email, link: links.append(link))
+    saved = client.put("/api/auth/profile", json={"full_name": "Boss", "phone": "9000000000"})
+    assert saved.json()["full_name"] == "Boss"
+    client.post("/api/auth/forgot-password", json={"email": admin})
+    body = {"token": links[0].split("#token=")[1], "password": "second-pass"}
+    assert client.post("/api/auth/reset-password", json=body).status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+    assert attempt(client, admin, "second-pass").status_code == 200
+    assert client.post("/api/auth/logout").status_code == 204
+
+
+def test_failed_edit_leaves_no_log_entry(client, admin, person):
+    before = client.get("/api/admin/activity").json()["total"]
+    assert client.put(f"{URL}/{person}", json={**PERSON, "email": admin}).status_code == 409
+    assert client.get("/api/admin/activity").json()["total"] == before
+    assert client.get(f"{URL}/{person}").json()["email"] == PERSON["email"]

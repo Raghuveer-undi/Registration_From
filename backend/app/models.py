@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, LargeBinary, String, Text, false, func, text, true
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, DateTime, ForeignKey, LargeBinary, String, Text, false, func, true
+from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base, engine
+from .database import Base, admin_engine, users_engine
 
 
 class Registration(Base):
@@ -19,7 +19,7 @@ class Registration(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # Super admins use their own area; everyone else is an end user.
+    # True for everyone in admin_db and false for everyone in endusers_db.
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # Blocked people keep their data but cannot log in.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
@@ -50,9 +50,8 @@ class SupportRequest(Base):
     __tablename__ = "support_requests"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    registration_id: Mapped[int] = mapped_column(
-        ForeignKey("registrations.id", ondelete="CASCADE"), index=True
-    )
+    # Not a foreign key: the sender's account moves to admin_db if they become a super admin.
+    registration_id: Mapped[int] = mapped_column(index=True)
     subject: Mapped[str] = mapped_column(String(150))
     message: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), server_default="Open", index=True)
@@ -63,7 +62,6 @@ class SupportRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    person: Mapped[Registration] = relationship()
 
 
 class Announcement(Base):
@@ -89,14 +87,12 @@ class Activity(Base):
     )
 
 
+# Both databases have accounts with their own logins; the rest belongs to one of them.
+ACCOUNT_TABLES = [Registration.__table__, LoginSession.__table__, PasswordReset.__table__]
+ADMIN_TABLES = [*ACCOUNT_TABLES, Announcement.__table__, Activity.__table__]
+USERS_TABLES = [*ACCOUNT_TABLES, SupportRequest.__table__]
+
+
 def create_tables() -> None:
-    Base.metadata.create_all(engine)
-    # create_all does not add new columns to a table that already exists.
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "ALTER TABLE registrations"
-                " ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false,"
-                " ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true"
-            )
-        )
+    Base.metadata.create_all(admin_engine, tables=ADMIN_TABLES)
+    Base.metadata.create_all(users_engine, tables=USERS_TABLES)

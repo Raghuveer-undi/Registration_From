@@ -31,7 +31,7 @@ function AccessControls({ person, onChange }) {
           key={`admin-${is_admin}`}
           danger={!is_admin}
           busy={busy}
-          question={is_admin ? "Remove their super admin access?" : "Let them see and change everyone's details?"}
+          question={is_admin ? "Remove their super admin access? They must log in again." : "Let them see and change everyone's details? They must log in again."}
           onConfirm={() => change({ is_admin: !is_admin })}
         >
           {is_admin ? "Make end user" : "Make super admin"}

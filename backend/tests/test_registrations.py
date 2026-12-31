@@ -14,11 +14,11 @@ VALID = {
 }
 
 
-def test_saves_registration(client, session):
+def test_saves_registration(client, users):
     response = client.post("/api/registrations", json=VALID)
     assert response.status_code == 201
     assert "password" not in response.text
-    saved = session.scalar(
+    saved = users.scalar(
         select(Registration).where(Registration.email == "asha.test@example.com")
     )
     assert saved.full_name == "Asha Patil"

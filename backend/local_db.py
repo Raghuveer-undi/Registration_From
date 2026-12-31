@@ -64,7 +64,7 @@ def setup() -> None:
         config.write(f"\nport = {PORT}\nlisten_addresses = '127.0.0.1'\n")
     ENV_FILE.write_text(
         "# Login for the form's own PostgreSQL server. Never share this file.\n"
-        f"DB_HOST=127.0.0.1\nDB_PORT={PORT}\nDB_NAME=registration_db\n"
+        f"DB_HOST=127.0.0.1\nDB_PORT={PORT}\n"
         f"DB_USER=postgres\nDB_PASSWORD='{password}'\nLOCAL_DB_DIR='{DEFAULT_DIR.as_posix()}'\n",
         encoding="utf-8",
     )

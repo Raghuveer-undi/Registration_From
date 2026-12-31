@@ -1,16 +1,15 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
+from .accounts import find_by_email
 from .admin import router as admin_router
 from .announcements import router as announcements_router
 from .auth import router as auth_router
-from .database import get_session
+from .database import AdminDb, UsersDb
 from .models import Registration, create_tables
 from .responses import email_taken, failure
 from .schemas import RegistrationCreate, RegistrationRead
@@ -63,18 +62,21 @@ async def http_error(_request: Request, error: HTTPException):
 
 
 @app.post("/api/registrations", response_model=RegistrationRead, status_code=201)
-def create_registration(
-    data: RegistrationCreate, session: Annotated[Session, Depends(get_session)]
-):
+def create_registration(data: RegistrationCreate, admins: AdminDb, users: UsersDb):
     registration = Registration(
         **data.model_dump(exclude={"password"}),
         password_hash=hash_password(data.password),
     )
-    session.add(registration)
+    users.add(registration)
     try:
-        session.commit()
+        users.flush()
+        # Checked after adding, so an account being made a super admin right now is seen too.
+        taken = find_by_email(data.email, admins)
     except IntegrityError:
         # The unique email constraint also covers two submissions at once.
-        session.rollback()
+        taken = True
+    if taken:
+        users.rollback()
         return email_taken()
+    users.commit()
     return registration

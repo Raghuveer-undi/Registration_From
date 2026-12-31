@@ -97,13 +97,24 @@ Links work once, for 30 minutes. A new one can be requested once a minute.
 
 ## Where the data goes
 
-Database `registration_db`:
+Two databases on the same PostgreSQL server:
 
-- `registrations`: name, email (unique), phone, department, password hash, time, role and
-  whether the account is active.
-- `login_sessions`: who is signed in. Sessions last 12 hours.
-- `password_resets`: unused reset links.
-- `support_requests`, `announcements`, `activity_log`: the features above.
+| `admin_db` | |
+| --- | --- |
+| `registrations` | Super admin accounts |
+| `login_sessions`, `password_resets` | Super admins who are signed in, and their unused reset links |
+| `announcements`, `activity_log` | Announcements, and changes made by super admins |
+
+| `endusers_db` | |
+| --- | --- |
+| `registrations` | End-user accounts. Everyone who registers starts here |
+| `login_sessions`, `password_resets` | The same as above, for end users |
+| `support_requests` | Support requests and replies |
+
+Making someone a super admin moves their account to `admin_db`, and back again if it is undone.
+The account keeps its ID and password, and the person has to log in again. Always do this on
+the user's page or with `make_admin.py`, not by editing the tables. Back up both databases
+together. Sessions last 12 hours.
 
 Passwords are stored only as scrypt hashes, and session and reset tokens only as
 SHA-256 hashes. Ten login attempts per email are allowed every 15 minutes.

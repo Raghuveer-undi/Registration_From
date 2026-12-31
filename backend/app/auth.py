@@ -6,10 +6,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Response
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from . import mailer
-from .database import get_session
+from .accounts import database_of, find_by_email
+from .database import AdminDb, UsersDb
 from .models import LoginSession, PasswordReset, Registration
 from .responses import failure
 from .schemas import (
@@ -31,7 +31,6 @@ APP_URL = (os.getenv("APP_URL") or "http://localhost:5173").rstrip("/")
 UNKNOWN_USER_HASH = hash_password(new_token())
 
 router = APIRouter(prefix="/api/auth")
-Db = Annotated[Session, Depends(get_session)]
 
 
 class LoginLimiter:
@@ -65,10 +64,10 @@ limiter = LoginLimiter()
 
 
 @router.post("/login", response_model=RegistrationRead)
-def login(data: LoginRequest, response: Response, session: Db):
+def login(data: LoginRequest, response: Response, admins: AdminDb, users: UsersDb):
     if not limiter.allow(data.email):
         return failure(429, "Too many attempts. Wait 15 minutes or reset your password.")
-    user = session.scalar(select(Registration).where(Registration.email == data.email))
+    user = find_by_email(data.email, admins, users)
     valid = verify_password(data.password, user.password_hash if user else UNKNOWN_USER_HASH)
     if not user or not valid:
         return failure(401, "Email or password is incorrect.")
@@ -77,6 +76,7 @@ def login(data: LoginRequest, response: Response, session: Db):
     if not user.is_active:
         return failure(403, "This account is blocked. Contact the super admin.")
 
+    session = database_of(user)
     now = datetime.now(UTC)
     token = new_token()
     session.execute(delete(LoginSession).where(LoginSession.expires_at <= now))
@@ -99,8 +99,12 @@ def login(data: LoginRequest, response: Response, session: Db):
     return user
 
 
-def current_user(session: Db, token: Annotated[str | None, Cookie(alias=COOKIE)] = None):
-    user = token and session.scalar(
+def current_user(
+    admins: AdminDb, users: UsersDb, token: Annotated[str | None, Cookie(alias=COOKIE)] = None
+):
+    if not token:
+        raise HTTPException(401, "Not signed in.")
+    query = (
         select(Registration)
         .join(LoginSession, LoginSession.registration_id == Registration.id)
         .where(
@@ -109,6 +113,7 @@ def current_user(session: Db, token: Annotated[str | None, Cookie(alias=COOKIE)]
             Registration.is_active,
         )
     )
+    user = admins.scalar(query) or users.scalar(query)
     if not user:
         raise HTTPException(401, "Not signed in.")
     return user
@@ -139,9 +144,9 @@ def my_account(user: CurrentUser):
 
 
 @router.put("/profile", response_model=RegistrationRead)
-def change_profile(data: Profile, user: CurrentUser, session: Db):
+def change_profile(data: Profile, user: CurrentUser):
     user.full_name, user.phone = data.full_name, data.phone
-    session.commit()
+    database_of(user).commit()
     return user
 
 
@@ -149,7 +154,6 @@ def change_profile(data: Profile, user: CurrentUser, session: Db):
 def change_password(
     data: ChangePasswordRequest,
     user: CurrentUser,
-    session: Db,
     token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ):
     if not limiter.allow(user.email):
@@ -157,6 +161,7 @@ def change_password(
     if not verify_password(data.current_password, user.password_hash):
         message = "The current password is incorrect."
         return failure(400, message, {"current_password": message})
+    session = database_of(user)
     user.password_hash = hash_password(data.password)
     # Stay signed in here, but sign out everywhere else.
     session.execute(
@@ -172,18 +177,27 @@ def change_password(
 
 @router.post("/logout", status_code=204)
 def logout(
-    response: Response, session: Db, token: Annotated[str | None, Cookie(alias=COOKIE)] = None
+    response: Response,
+    admins: AdminDb,
+    users: UsersDb,
+    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ):
     if token:
-        session.execute(delete(LoginSession).where(LoginSession.token_hash == hash_token(token)))
-        session.commit()
+        for session in (admins, users):
+            session.execute(
+                delete(LoginSession).where(LoginSession.token_hash == hash_token(token))
+            )
+            session.commit()
     response.delete_cookie(COOKIE)
 
 
 @router.post("/forgot-password")
-def forgot_password(data: ForgotPasswordRequest, tasks: BackgroundTasks, session: Db):
+def forgot_password(
+    data: ForgotPasswordRequest, tasks: BackgroundTasks, admins: AdminDb, users: UsersDb
+):
     now = datetime.now(UTC)
-    user = session.scalar(select(Registration).where(Registration.email == data.email))
+    user = find_by_email(data.email, admins, users)
+    session = user and database_of(user)
     recent = user and session.scalar(
         select(PasswordReset).where(
             PasswordReset.registration_id == user.id,
@@ -210,9 +224,9 @@ def forgot_password(data: ForgotPasswordRequest, tasks: BackgroundTasks, session
 
 
 @router.post("/reset-password")
-def reset_password(data: ResetPasswordRequest, session: Db):
+def reset_password(data: ResetPasswordRequest, admins: AdminDb, users: UsersDb):
     # Deleting the row while reading it means a link can only be used once.
-    user_id = session.scalar(
+    used = (
         delete(PasswordReset)
         .where(
             PasswordReset.token_hash == hash_token(data.token),
@@ -220,7 +234,10 @@ def reset_password(data: ResetPasswordRequest, session: Db):
         )
         .returning(PasswordReset.registration_id)
     )
-    if user_id is None:
+    for session in (admins, users):
+        if (user_id := session.scalar(used)) is not None:
+            break
+    else:
         return failure(400, "This reset link has expired or was already used. Request a new one.")
     user = session.get_one(Registration, user_id)
     user.password_hash = hash_password(data.password)

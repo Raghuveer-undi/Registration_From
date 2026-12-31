@@ -12,7 +12,7 @@ Push to GitHub -> Check tools -> Install -> Test backend -> Build frontend -> Pa
 | --- | --- |
 | Check tools | Confirms that Python, Node.js and Git are available |
 | Install | Installs backend and frontend packages at the same time |
-| Test backend | Runs 37 tests on a temporary PostgreSQL that is deleted afterwards |
+| Test backend | Runs 40 tests on a temporary PostgreSQL that is deleted afterwards |
 | Build frontend | Turns the React code into files ready for a web server |
 | Package | Saves the backend and built frontend as a zip you can download |
 
@@ -88,7 +88,7 @@ Before you start, run `start.bat`, open Jenkins, and make sure the last build is
 > "The pipeline is code, kept with the project. Each stage is one step."
 
 **4. Click Build Now** and open the running build. Point to each stage as it turns green.
-Then show **Test Result** (37 passed) and the zip under **Build Artifacts**.
+Then show **Test Result** (40 passed) and the zip under **Build Artifacts**.
 
 **5. Break it on purpose.** In `backend/app/schemas.py`, line 21, change `min_length=6` to
 `min_length=8`, save, and push:

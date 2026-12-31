@@ -6,10 +6,9 @@ python make_admin.py name@example.com --remove
 
 import sys
 
-from sqlalchemy import select
-
-from app.database import SessionLocal
-from app.models import Registration, create_tables
+from app.accounts import find_by_email, move
+from app.database import AdminSession, UsersSession
+from app.models import create_tables
 
 arguments = sys.argv[1:]
 remove = "--remove" in arguments
@@ -18,12 +17,10 @@ if len(emails) != 1:
     sys.exit(__doc__)
 
 create_tables()
-with SessionLocal() as session:
-    user = session.scalar(
-        select(Registration).where(Registration.email == emails[0].strip().lower())
-    )
-    if not user:
+with AdminSession() as admins, UsersSession() as users:
+    account = find_by_email(emails[0].strip().lower(), admins, users)
+    if not account:
         sys.exit(f"{emails[0]} is not registered. Register first, then run this again.")
-    user.is_admin = not remove
-    session.commit()
-    print(f"{user.email} is {'no longer' if remove else 'now'} a super admin.")
+    if account.is_admin == remove:
+        account = move(account, users if remove else admins, is_admin=not remove)
+    print(f"{account.email} is {'an end user' if remove else 'a super admin'}.")

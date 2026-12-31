@@ -8,7 +8,7 @@ const TILES = [
   ["Open requests", "open_requests", "/superadmin/requests?status=Open"],
   ["Requests in progress", "requests_in_progress", "/superadmin/requests?status=In+progress"],
   ["Blocked accounts", "blocked", "/superadmin/users"],
-  ["Super admins", "super_admins", "/superadmin/users"]
+  ["Super admins", "super_admins", "/superadmin/users?role=admin"]
 ];
 
 export default function DashboardPage() {
