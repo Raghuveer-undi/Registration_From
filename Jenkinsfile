@@ -71,11 +71,20 @@ pipeline {
                 archiveArtifacts artifacts: 'registration-form-*.zip', fingerprint: true
             }
         }
+
+        stage('Deploy') {
+            steps {
+                dir('backend') {
+                    // Updates the live site at http://localhost:8100 on this computer.
+                    bat '.venv\\Scripts\\python -u deploy.py'
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'All tests passed and the application is packaged.'
+            echo 'All tests passed and the new version is live at http://localhost:8100'
         }
         failure {
             echo 'The build failed. Open the red stage above to see why.'

@@ -138,5 +138,5 @@ From `registration-form\backend`, with `.env` filled in. Test rows are rolled ba
 
 ## Jenkins
 
-`Jenkinsfile` tests, builds and packages the project. [JENKINS.md](JENKINS.md) explains the
+`Jenkinsfile` tests, builds, packages and deploys the project to http://localhost:8100. [JENKINS.md](JENKINS.md) explains the
 setup and a demo.
