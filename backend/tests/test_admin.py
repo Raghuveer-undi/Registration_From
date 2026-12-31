@@ -36,7 +36,7 @@ def person(client):
 def admin(client, admins, users, person):
     email = "admin.qtest@example.com"
     number = register(client, email=email, full_name="Admin Qtest")
-    move(users.get(Registration, number), admins, is_admin=True)
+    move(users.get(Registration, number), is_admin=True)
     login(client, email)
     return email
 

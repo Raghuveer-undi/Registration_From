@@ -1,7 +1,8 @@
 # Registration form
 
-A React and Tailwind CSS form that saves registrations to PostgreSQL through a FastAPI backend.
-It is a separate project from the maintenance portal and does not use its database.
+A React and Tailwind CSS form that saves registrations to the PostgreSQL database
+`registration_db` through a FastAPI backend. It is separate from the maintenance portal and
+does not use its database.
 
 Needs Python 3.10+, Node.js 20.19+ and a running PostgreSQL server.
 
@@ -17,16 +18,17 @@ python -m venv .venv
 Then choose where the data goes.
 
 **A separate PostgreSQL server just for this form.** It needs PostgreSQL installed but not
-its password. It uses port 5433, and its files are in `registration-form-db` in your user
-folder. Back that folder up only while the server is stopped (`local_db.py stop`).
+its password. It uses port 5433, stores its files in `registration-form-db` in your user
+folder, and creates one database named `registration_db`. Back up that folder only while the
+server is stopped (`local_db.py stop`).
 
 ```powershell
 .venv\Scripts\python local_db.py setup
 .venv\Scripts\python create_db.py
 ```
 
-**Or your existing PostgreSQL server.** Enter your PostgreSQL password when asked (it is tested, then saved in `.env`), then
-create the database:
+**Or your existing PostgreSQL server.** Set `DB_NAME=registration_db` in `.env`. Enter your
+PostgreSQL password when asked (it is tested, then saved in `.env`), then create the database:
 
 ```powershell
 .venv\Scripts\python set_password.py
@@ -79,12 +81,22 @@ to the end-user area. The API refuses end users every super admin feature.
 | `/superadmin/announcements` | Publish and delete announcements |
 | `/superadmin/activity` | Log of changes made by super admins |
 
-A super admin can promote others on the user's page. To make the first one, register, then
-from `registration-form\backend` run (add `--remove` to undo it):
+A super admin can promote or demote other accounts on the user's page. To change an account
+from `registration-form\backend`, run (add `--remove` to undo the promotion):
 
 ```powershell
 .venv\Scripts\python make_admin.py name@example.com
 ```
+
+On a new installation, the first super admin is created automatically in `registration_db`:
+
+- Email: `admin@gmail.com`
+- Password: `admin@123`
+
+The password is stored as a scrypt hash. Change it immediately after the first login, and
+never expose this default account on a public deployment. It is created only if
+`admin@gmail.com` is not already registered; existing accounts and passwords are not
+overwritten.
 
 ## Password reset email
 
@@ -97,24 +109,20 @@ Links work once, for 30 minutes. A new one can be requested once a minute.
 
 ## Where the data goes
 
-Two databases on the same PostgreSQL server:
+One PostgreSQL database, `registration_db`, stores:
 
-| `admin_db` | |
-| --- | --- |
-| `registrations` | Super admin accounts |
-| `login_sessions`, `password_resets` | Super admins who are signed in, and their unused reset links |
-| `announcements`, `activity_log` | Announcements, and changes made by super admins |
+- `registrations`: end users and super admins, distinguished by the `is_admin` flag.
+- `login_sessions`, `password_resets`: active sessions and unused reset links.
+- `support_requests`: support requests and replies.
+- `announcements`, `activity_log`: announcements and super-admin activity.
 
-| `endusers_db` | |
-| --- | --- |
-| `registrations` | End-user accounts. Everyone who registers starts here |
-| `login_sessions`, `password_resets` | The same as above, for end users |
-| `support_requests` | Support requests and replies |
+Changing an account's role updates its `is_admin` flag and signs it out. Always do this on
+the user's page or with `make_admin.py`, not by editing tables. Back up the database before
+changing its schema. Sessions last 12 hours.
 
-Making someone a super admin moves their account to `admin_db`, and back again if it is undone.
-The account keeps its ID and password, and the person has to log in again. Always do this on
-the user's page or with `make_admin.py`, not by editing the tables. Back up both databases
-together. Sessions last 12 hours.
+The previous `admin_db` and `endusers_db` databases are not deleted or automatically merged.
+If they contain records you still need, back them up before switching and migrate those
+records separately.
 
 Passwords are stored only as scrypt hashes, and session and reset tokens only as
 SHA-256 hashes. Ten login attempts per email are allowed every 15 minutes.

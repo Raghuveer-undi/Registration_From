@@ -1,13 +1,9 @@
-"""Accounts live in two databases: super admins in admin_db, end users in endusers_db.
+"""Accounts and roles are stored together in registration_db."""
 
-Everyone registers in endusers_db, and an account keeps its ID when it moves, so an ID
-is never used by two people.
-"""
-
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, object_session
 
-from .models import Registration
+from .models import LoginSession, PasswordReset, Registration
 
 
 def find_by_email(email: str, *databases: Session) -> Registration | None:
@@ -20,19 +16,18 @@ def database_of(account: Registration) -> Session:
 
 
 def save(*databases: Session) -> None:
-    # Every change is checked first, so an error in one database stops both.
+    databases = tuple({id(database): database for database in databases}.values())
     for db in databases:
         db.flush()
     for db in databases:
         db.commit()
 
 
-def move(account: Registration, target: Session, is_admin: bool) -> Registration:
-    """Moves an account to the other database. The person has to log in again."""
+def move(account: Registration, is_admin: bool) -> Registration:
+    """Changes an account's role and signs it out everywhere."""
     source = database_of(account)
-    values = {column.key: getattr(account, column.key) for column in Registration.__table__.columns}
-    moved = target.merge(Registration(**{**values, "is_admin": is_admin}))
-    source.delete(account)
-    # The new copy is committed first, so a crash in between cannot lose the account.
-    save(target, source)
-    return moved
+    account.is_admin = is_admin
+    for table in (LoginSession, PasswordReset):
+        source.execute(delete(table).where(table.registration_id == account.id))
+    source.commit()
+    return account

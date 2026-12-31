@@ -58,6 +58,7 @@ def main() -> int:
             environment = os.environ | {
                 "DB_HOST": "127.0.0.1",
                 "DB_PORT": str(port),
+                "DB_NAME": "registration_test",
                 "DB_USER": "postgres",
                 "DB_PASSWORD": password,
             }

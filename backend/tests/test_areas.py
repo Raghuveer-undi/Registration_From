@@ -140,14 +140,14 @@ def test_profile_and_password_change(client, person):
     assert attempt(client, PERSON["email"], "second-pass").status_code == 200
 
 
-def test_accounts_move_between_the_databases(client, admins, users, admin, person):
+def test_accounts_change_roles_in_the_shared_database(client, admins, users, admin, person):
     login(client, PERSON["email"])
     client.post("/api/requests", json={"subject": "Printer", "message": "Help"})
     old_cookie = client.cookies["registration_session"]
     login(client, admin)
     moved = client.put(f"{URL}/{person}/access", json={"is_admin": True, "is_active": True}).json()
     assert (moved["id"], moved["is_admin"]) == (person, True)
-    assert users.get(Registration, person) is None
+    assert users.get(Registration, person).is_admin is True
     assert admins.get(Registration, person).email == PERSON["email"]
     # Their request is kept, and the email cannot be registered a second time.
     assert client.get("/api/admin/requests").json()["items"][0]["person"]["id"] == person
@@ -160,7 +160,7 @@ def test_accounts_move_between_the_databases(client, admins, users, admin, perso
     login(client, admin)
     back = client.put(f"{URL}/{person}/access", json=ACCESS).json()
     assert (back["id"], back["is_admin"]) == (person, False)
-    assert admins.get(Registration, person) is None
+    assert admins.get(Registration, person).is_admin is False
     login(client, PERSON["email"])
     assert client.get("/api/requests").json()["total"] == 1
 

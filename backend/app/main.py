@@ -9,7 +9,8 @@ from .accounts import find_by_email
 from .admin import router as admin_router
 from .announcements import router as announcements_router
 from .auth import router as auth_router
-from .database import AdminDb, UsersDb
+from .bootstrap import ensure_default_admin
+from .database import SessionLocal, UsersDb
 from .models import Registration, create_tables
 from .responses import email_taken, failure
 from .schemas import RegistrationCreate, RegistrationRead
@@ -33,6 +34,8 @@ FIELD_MESSAGES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     create_tables()
+    with SessionLocal() as admins:
+        ensure_default_admin(admins)
     yield
 
 
@@ -62,7 +65,9 @@ async def http_error(_request: Request, error: HTTPException):
 
 
 @app.post("/api/registrations", response_model=RegistrationRead, status_code=201)
-def create_registration(data: RegistrationCreate, admins: AdminDb, users: UsersDb):
+def create_registration(data: RegistrationCreate, users: UsersDb):
+    if find_by_email(data.email, users):
+        return email_taken()
     registration = Registration(
         **data.model_dump(exclude={"password"}),
         password_hash=hash_password(data.password),
@@ -70,12 +75,8 @@ def create_registration(data: RegistrationCreate, admins: AdminDb, users: UsersD
     users.add(registration)
     try:
         users.flush()
-        # Checked after adding, so an account being made a super admin right now is seen too.
-        taken = find_by_email(data.email, admins)
     except IntegrityError:
         # The unique email constraint also covers two submissions at once.
-        taken = True
-    if taken:
         users.rollback()
         return email_taken()
     users.commit()

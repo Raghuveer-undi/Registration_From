@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.auth import limiter
-from app.database import admin_engine, get_admin_db, get_users_db, users_engine
+from app.database import engine, get_session
 from app.main import app
 from app.models import create_tables
 
@@ -18,19 +18,23 @@ def rolled_back(engine):
 
 
 @pytest.fixture
-def admins():
-    yield from rolled_back(admin_engine)
+def session():
+    yield from rolled_back(engine)
 
 
 @pytest.fixture
-def users():
-    yield from rolled_back(users_engine)
+def admins(session):
+    return session
 
 
 @pytest.fixture
-def client(admins, users):
+def users(session):
+    return session
+
+
+@pytest.fixture
+def client(session):
     limiter.history.clear()
-    app.dependency_overrides[get_admin_db] = lambda: admins
-    app.dependency_overrides[get_users_db] = lambda: users
+    app.dependency_overrides[get_session] = lambda: session
     yield TestClient(app)
     app.dependency_overrides.clear()

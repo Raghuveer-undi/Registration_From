@@ -49,11 +49,11 @@ def create_request(data: SupportRequestCreate, session: UsersDb, user: EndUser):
 admin_router = APIRouter(prefix="/api/admin/requests", dependencies=[Depends(super_admin)])
 
 
-def add_people(requests: list[SupportRequest], admins: AdminDb, users: UsersDb) -> None:
-    """Sets the sender of each request. They may have become a super admin since."""
+def add_people(requests: list[SupportRequest], session: UsersDb) -> None:
+    """Sets the sender of each request."""
     ids = {request.registration_id for request in requests}
     query = select(Registration).where(Registration.id.in_(ids))
-    people = {person.id: person for db in (users, admins) for person in db.scalars(query)}
+    people = {person.id: person for person in session.scalars(query)}
     for request in requests:
         number = request.registration_id
         request.person = people.get(number) or Registration(
@@ -61,11 +61,11 @@ def add_people(requests: list[SupportRequest], admins: AdminDb, users: UsersDb) 
         )
 
 
-def find(admins: AdminDb, users: UsersDb, request_id: RecordId) -> SupportRequest:
+def find(users: UsersDb, request_id: RecordId) -> SupportRequest:
     request = users.get(SupportRequest, request_id)
     if not request:
         raise HTTPException(404, "This request does not exist.")
-    add_people([request], admins, users)
+    add_people([request], users)
     return request
 
 
@@ -74,13 +74,13 @@ Found = Annotated[SupportRequest, Depends(find)]
 
 @admin_router.get("", response_model=Page[SupportRequestAdminRead])
 def list_requests(
-    admins: AdminDb, users: UsersDb, status: RequestStatus | None = None, page: PageNumber = 1
+    users: UsersDb, status: RequestStatus | None = None, page: PageNumber = 1
 ):
     query = select(SupportRequest)
     if status:
         query = query.where(SupportRequest.status == status)
     found = list_page(users, query.order_by(SupportRequest.id.desc()), page)
-    add_people(found["items"], admins, users)
+    add_people(found["items"], users)
     return found
 
 

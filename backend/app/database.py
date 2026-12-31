@@ -9,8 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-ADMIN_DB = os.getenv("ADMIN_DB_NAME") or "admin_db"
-USERS_DB = os.getenv("USERS_DB_NAME") or "endusers_db"
+REGISTRATION_DB = os.getenv("DB_NAME") or "registration_db"
 
 
 def database_url(name: str) -> URL:
@@ -25,25 +24,18 @@ def database_url(name: str) -> URL:
     )
 
 
-admin_engine = create_engine(database_url(ADMIN_DB), pool_pre_ping=True)
-users_engine = create_engine(database_url(USERS_DB), pool_pre_ping=True)
-AdminSession = sessionmaker(admin_engine)
-UsersSession = sessionmaker(users_engine)
+engine = create_engine(database_url(REGISTRATION_DB), pool_pre_ping=True)
+SessionLocal = sessionmaker(engine)
 
 
 class Base(DeclarativeBase):
     pass
 
 
-def get_admin_db():
-    with AdminSession() as session:
+def get_session():
+    with SessionLocal() as session:
         yield session
 
 
-def get_users_db():
-    with UsersSession() as session:
-        yield session
-
-
-AdminDb = Annotated[Session, Depends(get_admin_db)]
-UsersDb = Annotated[Session, Depends(get_users_db)]
+AdminDb = Annotated[Session, Depends(get_session)]
+UsersDb = Annotated[Session, Depends(get_session)]
