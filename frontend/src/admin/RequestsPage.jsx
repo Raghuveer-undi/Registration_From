@@ -12,7 +12,7 @@ export default function RequestsPage() {
   const { data, waiting } = useLoad(`admin/requests?${new URLSearchParams({ ...filter, page: pageFrom(params) })}`);
 
   return (
-    <Content title="Requests" intro="Support requests from end users, newest first.">
+    <Content title="Requests" intro="Please Reuest here">
       <Card>
         <div className="mb-6 flex max-w-60 flex-col gap-1.5">
           <label htmlFor="status" className="font-semibold text-slate-700">Status</label>

@@ -20,7 +20,7 @@ export default function UsersPage() {
   }
 
   return (
-    <Content title="Users" intro="Everyone who has registered, newest first.">
+    <Content title="Users" intro="Hello Welcome to Dashboard">
       <Card>
         <nav aria-label="Kind of account" className="mb-6 flex gap-2">
           {ROLES.map(([value, label]) => (
